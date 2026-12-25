@@ -25,9 +25,8 @@ button:disabled{opacity:.35}
 <div id="log"></div>
 <script>
 "use strict";
-// Duplo dispatch over Web Bluetooth. Chrome on Android; the
-// phone talks BLE to the trains directly, no ESP32 middleman.
-// Frames match the CYD and WEB_UI sketches in this repo.
+// Duplo trains over Web Bluetooth. Chrome on Android; the
+// phone talks BLE to the trains directly.
 const SERVICE = "00001623-1212-efde-1623-785feabcd123";
 const CHAR = "00001624-1212-efde-1623-785feabcd123";
 const LADDER = [-40, 0, 35, 47, 60];
@@ -75,13 +74,11 @@ class Train {
       const data = new Uint8Array(bytes);
       for (let i = 0; ; i++) {
         try {
-          // Acknowledged write first: the CYD sketches use
-          // no-response writes, but on the phone a dropped
-          // no-response write is invisible - the older train
-          // showed ready with no port map, no voltage and no
-          // command reaction (2026-12-25). With-response
-          // proves the hub received the frame and paces the
-          // stack. Fall back only if unsupported.
+          // Acknowledged write first: a dropped no-response
+          // write is invisible, and the train can show ready
+          // with no port map, voltage or command reaction.
+          // With-response proves the hub received the frame
+          // and paces the stack. Fall back only if unsupported.
           await this.char.writeValueWithResponse(data); return;
         } catch (e) {
           if (/already in progress/i.test(e.message) && i < 3) {
@@ -163,13 +160,12 @@ class Train {
         // definitive newer, three distinct older ports
         // definitive older. The map can trail bonding, and
         // can also be missed entirely if the hub sent it
-        // before notifications were enabled (older train,
-        // 2026-12-25: no map in 6 s, then no reaction).
+        // before notifications were enabled.
         for (let i = 0; i < 15 && !this.generationKnown(); i++)
           await delay(100);
         if (!this.generationKnown()) {
           // Active probe: ask both voltage ports for input
-          // format updates, paced like driver v2. Whichever
+          // format updates. Whichever
           // port answers with a 0x45 value identifies the
           // generation (20 older, 53 newer); a setup write
           // to a port the hub does not have only draws an
@@ -212,7 +208,7 @@ class Train {
     const older = [0, 1, 17, 20].filter(p => this.ports.has(p));
     return older.length >= 3;
   }
-  // Timed setup, driver v2: pace no-response writes or the
+  // Timed setup: pace no-response writes or the
   // sound setup can be dropped. Brake first, ladder is truth.
   async timedSetup() {
     await delay(500);
@@ -227,9 +223,8 @@ class Train {
   }
   onNotify(e) {
     const d = new Uint8Array(e.target.value.buffer);
-    // Raw notify log (first 30 per train): the older-train
-    // fault showed ready with nothing arriving, so what the
-    // hub actually sends must be visible in the page log.
+    // Raw notify log (first 30 per train): what the hub
+    // actually sends stays visible in the page log.
     this.notifyCount = (this.notifyCount || 0) + 1;
     if (this.notifyCount <= 30)
       log(this.name() + " notify: " +
@@ -350,10 +345,10 @@ async function addTrain(id) {
     trains[id].status = "not connected - tap ADD TRAIN to retry";
     if (err.name === "NotFoundError")
       log("train " + (id+1) + ": picker cancelled, or no train advertising. " +
-          "Check train power/batteries and that no CYD/S3 holds it.");
+          "Check train power/batteries and that no other controller holds it.");
     else if (err.name === "NetworkError") { trains[id].device = null;
       log("train " + (id+1) + ": connection failed. Switch train off/on, " +
-          "turn CYD and S3 controllers off, and if it persists forget " +
+          "turn other controllers off, and if it persists forget " +
           "the train in Android Bluetooth settings, then retry."); }
     else log("train " + (id+1) + ": " + err.name + ": " + err.message);
     render();

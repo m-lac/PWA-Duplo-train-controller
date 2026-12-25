@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duplo Train Dispatch</title>
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+body{margin:0;background:#111;color:#eee;font-family:system-ui,sans-serif;padding:10px;box-sizing:border-box}
+button{border:0;border-radius:14px;font-size:20px;font-weight:700;padding:18px 8px;cursor:pointer}
+button:disabled{opacity:.35}
+#stopall{width:100%;background:#c00;color:#fff;font-size:26px;margin-bottom:12px}
+.card{background:#222;border-radius:16px;padding:12px;margin-bottom:12px}
+.head{display:flex;justify-content:space-between;font-size:20px;font-weight:700}
+.status{color:#aaa;margin:4px 0 10px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.up,.down{background:#333;color:#ff0;font-size:34px}
+.stop{background:#e00;color:#fff}.honk{background:#ff0;color:#000}
+.fuel{background:#06c;color:#fff}.light{background:#fff;color:#000}
+.add{width:100%;background:#444;color:#fff;margin-bottom:10px}
+#log{white-space:pre-wrap;color:#9c9;font-size:13px}
+</style></head><body>
+<button id="stopall">STOP ALL</button>
+<div id="cards"></div>
+<div id="log"></div>
+<script>
+"use strict";
+// Duplo dispatch over Web Bluetooth. Chrome on Android; the
+// phone talks BLE to the trains directly, no ESP32 middleman.
+// Frames match the CYD and WEB_UI sketches in this repo.
+const SERVICE = "00001623-1212-efde-1623-785feabcd123";
+const CHAR = "00001624-1212-efde-1623-785feabcd123";
+const LADDER = [-40, 0, 35, 47, 60];
+const STOP_IDX = 1;
+const delay = ms => new Promise(r => setTimeout(r, ms));
+const logEl = document.getElementById("log");
+function log(s) { logEl.textContent += s + "\n"; }
+
+class Train {
+  constructor(id) {
+    this.id = id; this.device = null; this.char = null;
+    this.newer = null; // true 10427, false 10874, null unknown
+    this.ports = new Set(); this.ladder = STOP_IDX;
+    this.power = 0; this.mv = 0; this.lightIdx = 0;
+    this.lockoutUntil = 0; this.queue = Promise.resolve();
+    this.cmdQueue = Promise.resolve();
+    this.connecting = false; this.ready = false;
+    this.setupDone = false; this.listenerChar = null;
+    this.status = "not connected";
+  }
+  get connected() { return !!(this.device && this.device.gatt.connected && this.char); }
+  motorPort() { return this.newer ? 0x32 : 0; }
+  voltagePort() { return this.newer ? 0x35 : 20; }
+  name() {
+    if (this.newer === true) return "10427 newer";
+    if (this.newer === false) return "10874 older";
+    return "Train " + (this.id + 1);
+  }
+  // Every GATT operation on this train runs through one
+  // queue: connect, service discovery, startNotifications
+  // and writes. Chrome rejects overlapping operations on
+  // one device with "GATT operation already in progress",
+  // so no caller may touch this.char / device.gatt outside
+  // enqueue(). Leaf operations only: a queued operation
+  // must not await another queued operation (deadlock).
+  // timedSetup() and cmd() therefore stay outside the queue
+  // and await leaf writes one at a time.
+  enqueue(fn) {
+    const result = this.queue.then(fn, fn);
+    this.queue = result.catch(() => {});
+    return result;
+  }
+  write(bytes) {
+    return this.enqueue(async () => {
+      const data = new Uint8Array(bytes);
+      for (let i = 0; ; i++) {
+        try {
+          // Acknowledged write first: the CYD sketches use
+          // no-response writes, but on the phone a dropped
+          // no-response write is invisible - the older train
+          // showed ready with no port map, no voltage and no
+          // command reaction (2026-12-25). With-response
+          // proves the hub received the frame and paces the
+          // stack. Fall back only if unsupported.
+          await this.char.writeValueWithResponse(data); return;
+        } catch (e) {
+          if (/already in progress/i.test(e.message) && i < 3) {
+            await delay(300); continue;
+          }
+          if (i === 0) { await this.char.writeValueWithoutResponse(data); return; }
+          throw e;
+        }
+      }
+    });
+  }
+  async connect() {
+    if (this.connecting) return; // double tap = overlap
+    this.connecting = true;
+    try { await this.connectInner(); }
+    finally { this.connecting = false; render(); }
+  }
+  async connectInner() {
+    // Reuse a picked device on retry: no second chooser.
+    if (!this.device) {
+      this.status = "choosing train"; render();
+      this.device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE] }, { namePrefix: "DUPLO" }],
+        optionalServices: [SERVICE]
+      });
+      this.device.addEventListener("gattserverdisconnected", () => {
+        this.char = null; this.ready = false; this.setupDone = false;
+        this.power = 0; this.ladder = STOP_IDX;
+        if (this.status === "train ready") this.status = "disconnected";
+        render();
+      });
+      log(this.name() + ": picked " + (this.device.name || "train"));
+      // Same physical train picked for both cards: its GATT
+      // is already connected and its port map already sent,
+      // so the second card sees no port map, assumes older
+      // and sends commands to ports that do not react.
+      const other = trains.find(t => t !== this && t.device &&
+        t.device.id === this.device.id);
+      if (other) {
+        this.device = null;
+        throw new Error("that train is already on the other card; " +
+          "pick the second train");
+      }
+    }
+    // 10427 needs bonding; first GATT connect often fails
+    // while Android pairs, or when another controller held
+    // the train. Retry with backoff, disconnect between tries.
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        this.status = "connecting (try " + attempt + "/4)"; render();
+        // Discovery and notifications go through the same
+        // queue as writes; controls stay disabled until
+        // ready, so a press cannot overlap the setup.
+        await this.enqueue(async () => {
+          let timer;
+          try {
+            const server = await Promise.race([
+              this.device.gatt.connect(),
+              new Promise((_, rej) => { timer = setTimeout(
+                () => rej(new Error("connect timeout")), 12000); })
+            ]);
+            const svc = await server.getPrimaryService(SERVICE);
+            this.char = await svc.getCharacteristic(CHAR);
+          } finally { clearTimeout(timer); }
+          // Listener before notifications, or the port map
+          // that identifies the generation can be missed.
+          // Once per characteristic object: retries must not
+          // stack duplicate listeners.
+          if (this.listenerChar !== this.char) {
+            this.listenerChar = this.char;
+            this.char.addEventListener("characteristicvaluechanged",
+              e => this.onNotify(e));
+          }
+          await this.char.startNotifications();
+        });
+        this.status = "detecting generation"; render();
+        // Wait briefly for the port map: a 50-54 port is
+        // definitive newer, three distinct older ports
+        // definitive older. The map can trail bonding, and
+        // can also be missed entirely if the hub sent it
+        // before notifications were enabled (older train,
+        // 2026-12-25: no map in 6 s, then no reaction).
+        for (let i = 0; i < 15 && !this.generationKnown(); i++)
+          await delay(100);
+        if (!this.generationKnown()) {
+          // Active probe: ask both voltage ports for input
+          // format updates, paced like driver v2. Whichever
+          // port answers with a 0x45 value identifies the
+          // generation (20 older, 53 newer); a setup write
+          // to a port the hub does not have only draws an
+          // error notification, logged in onNotify.
+          log(this.name() + ": no port map yet, probing " +
+              "voltage ports 20 and 53");
+          await delay(500);
+          await this.write([0x0A,0,0x41,20,0,100,0,0,0,1]);
+          await delay(500);
+          await this.write([0x0A,0,0x41,53,0,100,0,0,0,1]);
+          for (let i = 0; i < 40 && !this.generationKnown(); i++)
+            await delay(100);
+        }
+        if (!this.generationKnown()) {
+          this.newer = false;
+          log(this.name() + ": no port map or voltage reply, " +
+              "assuming older; a late reply re-runs setup. " +
+              "Check the notify log lines above.");
+        }
+        await this.timedSetup();
+        this.ready = true;
+        this.status = "train ready"; render();
+        log(this.name() + ": ready");
+        return;
+      } catch (err) {
+        lastErr = err;
+        log(this.name() + ": try " + attempt + " failed: " + err.message);
+        try { this.device.gatt.disconnect(); } catch (e) {}
+        this.char = null; this.ready = false;
+        // Let a timed-out connect settle before the next
+        // try, or the tries overlap on the GATT stack.
+        if (attempt < 4) await delay(1000 + attempt * 1000);
+      }
+    }
+    throw lastErr;
+  }
+  generationKnown() {
+    if (this.newer !== null && this.mv) return true;
+    if (this.newer === true) return true;
+    const older = [0, 1, 17, 20].filter(p => this.ports.has(p));
+    return older.length >= 3;
+  }
+  // Timed setup, driver v2: pace no-response writes or the
+  // sound setup can be dropped. Brake first, ladder is truth.
+  async timedSetup() {
+    await delay(500);
+    await this.write([0x0A,0,0x41,this.voltagePort(),0,100,0,0,0,1]);
+    await delay(500);
+    if (this.newer) await this.write([0x0A,0,0x41,0x34,1,1,0,0,0,1]);
+    else await this.write([0x0A,0,0x41,1,1,1,0,0,0,1]);
+    await delay(500);
+    this.ladder = STOP_IDX;
+    await this.sendPower(0x7F);
+    this.setupDone = true;
+  }
+  onNotify(e) {
+    const d = new Uint8Array(e.target.value.buffer);
+    // Raw notify log (first 30 per train): the older-train
+    // fault showed ready with nothing arriving, so what the
+    // hub actually sends must be visible in the page log.
+    this.notifyCount = (this.notifyCount || 0) + 1;
+    if (this.notifyCount <= 30)
+      log(this.name() + " notify: " +
+        [...d].map(b => b.toString(16).padStart(2, "0")).join(" "));
+    if (d.length >= 5 && d[2] === 0x05) // Generic Error
+      log(this.name() + ": hub error for command 0x" +
+        d[3].toString(16) + ", code 0x" + d[4].toString(16));
+    if (d.length >= 5 && d[2] === 0x04) { // Hub Attached I/O
+      const port = d[3];
+      this.ports.add(port);
+      if (port >= 50 && port <= 54 && this.newer !== true) {
+        const late = this.setupDone;
+        this.newer = true;
+        if (late) { // setup ran with older ports; redo it
+          log(this.name() + ": late port map, re-running setup");
+          this.setupDone = false;
+          this.timedSetup().catch(err =>
+            log(this.name() + ": " + err.message));
+        }
+      }
+      else if (port === 0 || port === 1 || port === 17 || port === 20) {
+        if (this.newer === null) this.newer = false;
+      }
+      render();
+    }
+    if (d.length >= 6 && d[2] === 0x45 &&
+        (d[3] === 20 || d[3] === 53)) {
+      // A voltage value identifies the generation by port,
+      // even when the port map was missed.
+      const isNewer = d[3] === 53;
+      if (this.newer !== isNewer) {
+        const late = this.setupDone;
+        this.newer = isNewer;
+        if (late) {
+          log(this.name() + ": late voltage reply, re-running setup");
+          this.setupDone = false;
+          this.timedSetup().catch(err =>
+            log(this.name() + ": " + err.message));
+        }
+      }
+      this.mv = d[4] | (d[5] << 8); render();
+    }
+  }
+  async sendPower(p) {
+    if (!this.connected) return false;
+    const wire = p === 0x7F ? 0x7F : (p & 0xFF);
+    await this.write([8,0,0x81,this.motorPort(),0x11,0x51,0,wire]);
+    log(this.name() + ": power " + p + " sent to port " +
+        this.motorPort());
+    this.power = p === 0x7F ? 0 : p;
+    return true;
+  }
+  // Commands serialise as whole actions on cmdQueue, so
+  // ladder state cannot race; the writes inside go through
+  // the GATT queue. STOP cuts the lockout but still waits
+  // its turn behind at most one short write.
+  cmd(action) {
+    const result = this.cmdQueue.then(
+      () => this.cmdInner(action), () => this.cmdInner(action));
+    this.cmdQueue = result.catch(() => {});
+    return result;
+  }
+  async cmdInner(action) {
+    if (!this.connected || !this.ready) return;
+    const now = Date.now();
+    if (action !== "stop" && now < this.lockoutUntil) return;
+    this.lockoutUntil = now + 400;
+    try {
+      if (action === "up" && this.ladder < 4) {
+        const n = this.ladder + 1;
+        if (await this.sendPower(n === STOP_IDX ? 0x7F : LADDER[n])) this.ladder = n;
+      } else if (action === "down" && this.ladder > 0) {
+        const n = this.ladder - 1;
+        if (await this.sendPower(n === STOP_IDX ? 0x7F : LADDER[n])) this.ladder = n;
+      } else if (action === "stop") {
+        if (await this.sendPower(0x7F)) this.ladder = STOP_IDX;
+      } else if (action === "honk" || action === "fuel") {
+        if (this.newer) await this.write([0x0B,0,0x81,0x34,0x11,0x51,1,7,1,0,0]);
+        else await this.write([8,0,0x81,1,0x11,0x51,1,action === "fuel" ? 7 : 9]);
+      } else if (action === "light") {
+        if (this.newer) {
+          const c = [0,10,2,3,6,7,8,9];
+          this.lightIdx = (this.lightIdx + 1) % c.length;
+          await this.write([0x0B,0,0x81,0x34,0x11,0x51,1,4,1,c[this.lightIdx],0]);
+        } else {
+          const c = [0,2,3,6,7,8,9];
+          this.lightIdx = (this.lightIdx + 1) % c.length;
+          await this.write([8,0,0x81,0x11,0x11,0x51,0,c[this.lightIdx]]);
+        }
+      }
+    } catch (err) { log(this.name() + ": " + err.message); }
+    render();
+  }
+}
+
+const trains = [new Train(0), new Train(1)];
+function render() {
+  document.getElementById("cards").innerHTML = trains.map(t => `
+  <div class="card">
+    <div class="head"><span>${t.name()}</span>
+    <span>${t.mv ? (t.mv/1000).toFixed(1) + "V" : ""}</span>
+    <span>${t.power}</span></div>
+    <div class="status">${t.status}</div>
+    ${t.connected ? "" : `<button class="add" ${t.connecting?"disabled":""} onclick="addTrain(${t.id})">${t.connecting?"CONNECTING":"ADD TRAIN"}</button>`}
+    <div class="grid">
+      <button class="up" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('up')">&#9650;</button>
+      <button class="stop" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('stop')">STOP</button>
+      <button class="honk" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('honk')">HONK</button>
+      <button class="down" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('down')">&#9660;</button>
+      <button class="fuel" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('fuel')">FUEL</button>
+      <button class="light" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('light')">LIGHT</button>
+    </div>
+  </div>`).join("");
+}
+async function addTrain(id) {
+  try { await trains[id].connect(); }
+  catch (err) {
+    trains[id].status = "not connected - tap ADD TRAIN to retry";
+    if (err.name === "NotFoundError")
+      log("train " + (id+1) + ": picker cancelled, or no train advertising. " +
+          "Check train power/batteries and that no CYD/S3 holds it.");
+    else if (err.name === "NetworkError") { trains[id].device = null;
+      log("train " + (id+1) + ": connection failed. Switch train off/on, " +
+          "turn CYD and S3 controllers off, and if it persists forget " +
+          "the train in Android Bluetooth settings, then retry."); }
+    else log("train " + (id+1) + ": " + err.name + ": " + err.message);
+    render();
+  }
+}
+document.getElementById("stopall").onclick = () =>
+  trains.forEach(t => { if (t.connected) t.cmd("stop"); });
+if (!navigator.bluetooth) log("Web Bluetooth not available in this browser.");
+render();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script></body></html>

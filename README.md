@@ -16,7 +16,7 @@ Browser picker - pick the train to connect it to a card.
 
 <img src="screenshots/both-ready.png" width="320" alt="Both train cards connected and ready">
 
-Both trains connected - 10427 newer and 10874 older, each with its own controls.
+Both trains connected - 10427 newer and 10874 older, each with its own controls. Screenshot predates the gear display.
 
 ## Tested trains
 
@@ -27,7 +27,7 @@ Field tested with both generations running at once, and with two people on two p
 
 ## Controls
 
-- Speed ladder: -40, 0, 35, 47, 60
+- Speed ladder with gear display: reverse, stop, gears 1 to 3 (speed values -40, 0, 35, 47, 60, shown small in the status line)
 - STOP, HONK, FUEL, LIGHT
 - STOP ALL stops every connected train
 - Battery voltage as reported by the train

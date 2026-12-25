@@ -19,9 +19,9 @@ button:disabled{opacity:.35}
 .arrow.rev-on{color:#f44}
 .arrow.fwd-on{color:#ff0}
 .seg{width:11px;height:28px;background:#444;border-radius:2px;position:relative}
+.seg.on-rev{background:#f44}
+.seg.on-fwd{background:#ff0}
 .dot{position:absolute;left:50%;top:50%;width:19px;height:19px;border-radius:50%;transform:translate(-50%,-50%);background:#eee;border:2px solid #111;box-sizing:border-box}
-.dot.rev{background:#f44}
-.dot.fwd{background:#ff0}
 .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .up,.down{background:#333;color:#ff0;font-size:34px}
 .stop{background:#e00;color:#fff}.honk{background:#ff0;color:#000}
@@ -332,19 +332,21 @@ class Train {
 const trains = [new Train(0), new Train(1)];
 // Gear display for the ladder: a track of five segments
 // between two arrows, index 0 is reverse, 1 is stop,
-// 2 to 4 are forward gears 1 to 3. A filled dot marks
-// the current position; the left arrow lights red in
-// reverse, the right arrow lights yellow going forward.
-// The speed value stays small in the status line.
+// 2 to 4 are forward gears 1 to 3. Only the active
+// segment is coloured, red in reverse and yellow in a
+// forward gear, the rest stay grey. A bullet marks the
+// halt at stop. The left arrow lights red in reverse,
+// the right arrow lights yellow going forward. The
+// speed value stays small in the status line.
 function gearHtml(t) {
   const names = ["reverse", "stop", "gear 1", "gear 2", "gear 3"];
   let segs = "";
   for (let i = 0; i <= 4; i++) {
-    const dot = i === t.ladder
-      ? '<span class="dot' +
-        (i === 0 ? " rev" : i > 1 ? " fwd" : "") + '"></span>'
-      : "";
-    segs += '<span class="seg">' + dot + "</span>";
+    const on = i === t.ladder && i !== 1
+      ? (i === 0 ? " on-rev" : " on-fwd") : "";
+    const dot = i === 1 && t.ladder === 1
+      ? '<span class="dot"></span>' : "";
+    segs += '<span class="seg' + on + '">' + dot + "</span>";
   }
   return '<span class="gear" role="img" aria-label="' +
     names[t.ladder] + '">' +

@@ -1,63 +1,49 @@
-# Duplo Train - Mobile
+# Duplo Train Controller - Mobile PWA
 
-Single HTML file. The phone talks BLE to the trains directly
-over Web Bluetooth; no ESP32 in between.
+A phone web app that drives LEGO Duplo trains directly over Bluetooth Low Energy (Web Bluetooth). The page holds up to two train cards, each with its own controls, plus a STOP ALL button.
+
+Live demo: https://m-lac.github.io/PWA-Duplo-train-controller/
+
+## Tested trains
+
+- 10874 (older generation)
+- 10427 (newer generation)
+
+Field tested 2026-12-25: both generations running at once, and two people on two phones each driving one train.
+
+## Controls
+
+- Speed ladder: -40, 0, 35, 47, 60
+- STOP, HONK, FUEL, LIGHT
+- STOP ALL stops every connected train
+- Battery voltage as reported by the train
+
+The train generation is detected after connecting, and the matching command set is used automatically. On the 10427, FUEL sends the horn sound.
 
 ## Use
 
-- Serve `index.html` over HTTPS, or open it from a secure
-  context. Web Bluetooth requires a secure context; a plain
-  HTTP page or a `file://` page will not get Bluetooth access
-  in Chrome.
-- Open in Chrome on Android. Tap ADD TRAIN, pick the train in
-  the browser picker, repeat for the second train. Each train
-  needs its own tap; the picker is a browser requirement.
-- Cards: throttle ladder -40/0/35/47/60, STOP, HONK, FUEL,
-  LIGHT, battery voltage, STOP ALL at the top.
-- Generation is detected from the Hub Attached I/O port map
-  after connecting: ports 50-54 mean 10427, ports 0/1/17/20
-  mean 10874. `requestDevice` does not expose manufacturer
-  data, so the system-type byte is not available to the page.
-- Bonding for the 10427 is handled by the browser and the
-  phone operating system; the page sends no pairing code.
-- FUEL on the 10427 sends the horn. A water sound command for
-  that model is not known yet.
-- Newer-model voltage reads about 6 V on the same regulated
-  Li-ion pack that reads lower on the older model. Scaling is
-  a future tuning item.
+1. Open the demo link in Chrome on Android.
+2. Tap ADD TRAIN and pick the train in the browser picker. Repeat for a second train.
+3. Drive with the speed ladder and buttons on each card.
 
-## Limits
+## Browser
 
-- iOS: Safari has no Web Bluetooth. iPhone and iPad cannot
-  use this page.
-- Chrome on Android is the target. Desktop Chrome also has
-  Web Bluetooth where the machine has a BLE adapter.
-- The train must not be connected to a CYD remote or the S3
-  dispatch at the same time; a connected train does not
-  advertise.
-- Page state lives in the tab. Closing or reloading the page
-  drops both connections; reconnect brakes first.
+- Chrome on Android is the target browser.
+- Brave works after enabling `brave://flags/#brave-web-bluetooth-api` and relaunching.
+- Web Bluetooth is unavailable on iOS, so iPhone and iPad cannot run this page.
+
+## Offline and privacy
+
+The first load needs HTTPS, because Web Bluetooth requires a secure context. After that first load the page installs as a PWA and runs from cache with the network off, Bluetooth included.
+
+All control traffic stays on the local Bluetooth link between phone and train. Telemetry, reporting and analytics are absent from the code. The app works without an account.
 
 ## Troubleshooting
 
-- Train not in picker: train off, batteries flat, or a CYD
-  remote / S3 dispatch already holds it. A connected train
-  does not advertise.
-- Connection attempt failed: the page retries the GATT
-  connect 4 times with backoff, because the 10427 bonding
-  connect can fail on the first try. If all tries fail,
-  switch the train off and on, turn other controllers off,
-  forget the train in Android Bluetooth settings, retry.
-- Brave: Web Bluetooth is off by default. Enable
-  `brave://flags/#brave-web-bluetooth-api` and relaunch,
-  or use Chrome.
-- GATT operation already in progress: Chrome allows one
-  GATT operation per device at a time. The page serialises
-  connect, discovery, notifications and every write per
-  train through one queue, disables controls until setup
-  finishes, and retries a busy write after a pause.
-  Generation detection waits up to 6 s for the port map;
-  a late map re-runs setup with the correct ports.
+- Train missing from the picker: check the train is on, batteries have charge, and every other controller is off. A connected train stops advertising, so one controller per train at a time applies - a second phone, a CYD remote or a dispatch board holding the train hides it from the picker.
+- Train connects but ignores commands: this is a pairing glitch. Forget the train in Android Bluetooth settings, then add it again from the page.
+- Page state lives in the tab. Closing or reloading the page drops the connections; reconnect with ADD TRAIN.
 
-V4: older-train voltage-port probe, acknowledged writes,
-same-train dedupe, raw notify log. Cache duplo-dispatch-v4.
+## Note
+
+This is an independent hobby project. It is not affiliated with the LEGO Group.

@@ -2,7 +2,7 @@
 // Offline shell for the Duplo train PWA.
 // Bump CACHE on every package change so installed copies
 // pick up the new page on their next online visit.
-const CACHE = "duplo-dispatch-v6";
+const CACHE = "duplo-dispatch-v7";
 const ASSETS = [
   ".",
   "index.html",

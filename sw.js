@@ -1,8 +1,8 @@
 "use strict";
-// Offline shell for the Duplo dispatch PWA.
+// Offline shell for the Duplo train PWA.
 // Bump CACHE on every package change so installed copies
 // pick up the new page on their next online visit.
-const CACHE = "duplo-dispatch-v4";
+const CACHE = "duplo-dispatch-v5";
 const ASSETS = [
   ".",
   "index.html",

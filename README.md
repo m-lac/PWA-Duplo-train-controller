@@ -9,7 +9,7 @@ Live demo: https://m-lac.github.io/PWA-Duplo-train-controller/
 - 10874 (older generation)
 - 10427 (newer generation)
 
-Field tested 2026-12-25: both generations running at once, and two people on two phones each driving one train.
+Field tested with both generations running at once, and with two people on two phones each driving one train.
 
 ## Controls
 
@@ -40,7 +40,7 @@ All control traffic stays on the local Bluetooth link between phone and train. T
 
 ## Troubleshooting
 
-- Train missing from the picker: check the train is on, batteries have charge, and every other controller is off. A connected train stops advertising, so one controller per train at a time applies - a second phone, a CYD remote or a dispatch board holding the train hides it from the picker.
+- Train missing from the picker: check the train is on, batteries have charge, and every other controller is off. A connected train stops advertising, so one controller per train at a time applies - a second phone or another controller holding the train hides it from the picker.
 - Train connects but ignores commands: this is a pairing glitch. Forget the train in Android Bluetooth settings, then add it again from the page.
 - Page state lives in the tab. Closing or reloading the page drops the connections; reconnect with ADD TRAIN.
 

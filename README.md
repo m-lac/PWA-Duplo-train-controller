@@ -27,7 +27,7 @@ Field tested with both generations running at once, and with two people on two p
 
 ## Controls
 
-- Speed ladder with gear display: reverse, stop, gears 1 to 3 (speed values -40, 0, 35, 47, 60, shown small in the status line)
+- Speed ladder with track display: five segments between two arrows, a dot marks reverse, stop or forward gear 1 to 3 (speed values -40, 0, 35, 47, 60, shown small in the status line)
 - STOP, HONK, FUEL, LIGHT
 - STOP ALL stops every connected train
 - Battery voltage as reported by the train

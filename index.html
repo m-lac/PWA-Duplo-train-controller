@@ -12,7 +12,13 @@ button:disabled{opacity:.35}
 #stopall{width:100%;background:#c00;color:#fff;font-size:26px;margin-bottom:12px}
 .card{background:#222;border-radius:16px;padding:12px;margin-bottom:12px}
 .head{display:flex;justify-content:space-between;font-size:20px;font-weight:700}
-.status{color:#aaa;margin:4px 0 10px}
+.status{color:#aaa;margin:4px 0 10px;display:flex;justify-content:space-between}
+.small{font-size:13px}
+.gear{display:flex;gap:4px;align-items:center}
+.block{width:22px;height:16px;border:2px solid #888;border-radius:3px;box-sizing:border-box}
+.block.on{background:#ff0;border-color:#ff0}
+.chev{color:#ff0;letter-spacing:1px}
+.rev{color:#f66}
 .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .up,.down{background:#333;color:#ff0;font-size:34px}
 .stop{background:#e00;color:#fff}.honk{background:#ff0;color:#000}
@@ -321,13 +327,26 @@ class Train {
 }
 
 const trains = [new Train(0), new Train(1)];
+// Gear display for the ladder: index 0 is reverse, 1 is
+// stop, 2 to 4 are forward gears 1 to 3. Filled blocks
+// and chevrons show the gear; the speed value stays small
+// in the status line for the parent.
+function gearHtml(t) {
+  if (t.ladder === 0) return '<span class="gear rev">&lt; R</span>';
+  const gear = t.ladder - 1;
+  let blocks = "";
+  for (let i = 1; i <= 3; i++)
+    blocks += '<span class="block' + (i <= gear ? " on" : "") + '"></span>';
+  const label = gear === 0 ? "0" : ">".repeat(gear);
+  return '<span class="gear">' + blocks +
+    '<span class="chev">' + label + "</span></span>";
+}
 function render() {
   document.getElementById("cards").innerHTML = trains.map(t => `
   <div class="card">
-    <div class="head"><span>${t.name()}</span>
-    <span>${t.mv ? (t.mv/1000).toFixed(1) + "V" : ""}</span>
-    <span>${t.power}</span></div>
-    <div class="status">${t.status}</div>
+    <div class="head"><span>${t.name()}</span>${gearHtml(t)}</div>
+    <div class="status"><span>${t.status}</span>
+    <span class="small">${t.mv ? (t.mv/1000).toFixed(1) + "V " : ""}speed ${t.power}</span></div>
     ${t.connected ? "" : `<button class="add" ${t.connecting?"disabled":""} onclick="addTrain(${t.id})">${t.connecting?"CONNECTING":"ADD TRAIN"}</button>`}
     <div class="grid">
       <button class="up" ${t.ready?"":"disabled"} onclick="trains[${t.id}].cmd('up')">&#9650;</button>

@@ -4,6 +4,20 @@ A phone web app that drives LEGO Duplo trains directly over Bluetooth Low Energy
 
 Live demo: https://m-lac.github.io/PWA-Duplo-train-controller/
 
+## Screenshots
+
+<img src="screenshots/initial.png" width="320" alt="Two empty train cards with ADD TRAIN buttons">
+
+Start screen - two train cards, ready to connect.
+
+<img src="screenshots/pairing.png" width="320" alt="Browser Bluetooth picker showing a DUPLO Train">
+
+Browser picker - pick the train to connect it to a card.
+
+<img src="screenshots/both-ready.png" width="320" alt="Both train cards connected and ready">
+
+Both trains connected - 10427 newer and 10874 older, each with its own controls.
+
 ## Tested trains
 
 - 10874 (older generation)

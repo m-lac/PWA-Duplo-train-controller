@@ -6,9 +6,9 @@ Live demo: https://m-lac.github.io/PWA-Duplo-train-controller/
 
 ## Screenshots
 
-<img src="screenshots/initial.png" width="320" alt="Two empty train cards with ADD TRAIN buttons">
+<img src="screenshots/initial.png" width="320" alt="Two empty train cards with ADD TRAIN buttons and gear track at halt">
 
-Start screen - two train cards, ready to connect.
+Start screen - two train cards, gear track at halt, ready to connect.
 
 <img src="screenshots/pairing.png" width="320" alt="Browser Bluetooth picker showing a DUPLO Train">
 
